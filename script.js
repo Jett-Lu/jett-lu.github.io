@@ -305,7 +305,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (modeToggle) {
     modeUrl.searchParams.set("mode", legacyMode ? "pixel" : "legacy");
     modeUrl.hash = "";
-    modeToggle.href = `${modeUrl.pathname}${modeUrl.search}`;
+    // Keep the origin even when the current path starts with a double slash.
+    modeToggle.href = modeUrl.href;
     modeToggle.textContent = legacyMode ? "Pixel mode" : "also check out legacy mode";
     modeToggle.setAttribute("aria-label", legacyMode ? "Switch to pixel 3D games" : "Switch to legacy 2D games");
   }
@@ -2037,7 +2038,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const activeGame = getActiveGame();
       const portal = currentIndex === GAME_INDEX.car ? racingPortal : arcadePortals[activeGame?.key];
       if (portal?.visible && currentIndex === GAME_INDEX.car) carDistance += dt * 9;
-      if (portal?.visible && ts - carPreviewFrame > 33) {
+      if (portal?.visible && portal.available && ts - carPreviewFrame > 33) {
         activeGame?.draw();
         carPreviewFrame = ts;
       }
@@ -2403,7 +2404,7 @@ document.addEventListener("DOMContentLoaded", () => {
     graphicsFailure = "Graphics loading timed out. Legacy mode is active.";
     finishLoading();
   }, 15000);
-  import("./game-visuals.js?v=1").then(({ createRacingPortal, createArcadePortal }) => {
+  import("./game-visuals.js?v=5").then(({ createRacingPortal, createArcadePortal }) => {
     // Keep the fallback stable if the download finished after the timeout.
     if (loadingFinished) return;
     for (const game of games) {
