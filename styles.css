@@ -321,6 +321,14 @@ body {
   white-space: pre;
 }
 
+.has-arcade-portal .snake-hud {
+  display: flex;
+  justify-content: space-between;
+  inset: 1% 5% auto;
+  font-size: min(clamp(10px, 1.2vw, 14px), calc(var(--active-panel-width) * 0.048));
+  line-height: 1.1;
+}
+
 #game-container.expanded .game-panel:not(.active) {
   opacity: 0.12;
   pointer-events: none;

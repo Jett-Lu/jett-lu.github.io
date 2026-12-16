@@ -28,6 +28,9 @@ export function createArcadePortal(canvas, kind) {
   scene.background = new THREE.Color(profile.background);
   scene.fog = new THREE.Fog(profile.background, 1400, 2600);
   const camera = new THREE.PerspectiveCamera(profile.fov, 2 / 3, 1, 4500);
+  // Align the grid with pixel centres at rest instead of splitting each
+  // thin line across two pixels. Move the entire view, including the snake.
+  if (kind === "snake") camera.setViewOffset(200, 300, -0.5, -0.5, 200, 300);
   // Screen-up is negative gameplay Y (world Z). An explicit up vector avoids
   // the lookAt singularity directly over the field and keeps the grid square.
   camera.up.set(0, 0, -1);
@@ -48,6 +51,8 @@ export function createArcadePortal(canvas, kind) {
       Math.abs(corner.dot(up)) / (tangent * 0.83) + corner.dot(eye));
   }
   const baseEye = eye.multiplyScalar(distance).add(target);
+  // Eight pixels per cell keeps lines crisp and close to Brick Breaker's width.
+  const snakeZoom = distance * tangent * 0.8 / 300;
   scene.add(new THREE.HemisphereLight(profile.sky, profile.ground, 1.65));
   const key = new THREE.DirectionalLight(profile.key, 2.7);
   key.position.set(-260, 500, -180); key.castShadow = profile.shadows;
@@ -160,11 +165,38 @@ export function createArcadePortal(canvas, kind) {
     surface.scale.set(width, 1, length);
     surface.position.set(0, 0, center);
     surface.castShadow = false;
+    if (kind === "snake") {
+      // Filter the thin lines across a pixel so they stay continuous on tilt.
+      const ink = material(new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, toneMapped: false,
+        uniforms: { ink: { value: new THREE.Color(gridColor) } },
+        vertexShader: `
+          varying vec2 cellCoord;
+          void main() {
+            cellCoord = uv * vec2(20.0, 30.0);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 ink;
+          varying vec2 cellCoord;
+          void main() {
+            vec2 d = abs(fract(cellCoord + 0.5) - 0.5);
+            vec2 pixel = fwidth(cellCoord);
+            vec2 coverage = clamp((0.0375 - d) / pixel + 0.5, 0.0, 1.0);
+            gl_FragColor = vec4(ink, max(coverage.x, coverage.y));
+            #include <colorspace_fragment>
+          }`
+      }));
+      const markings = mesh(scene, surfaceGeometry, ink);
+      markings.scale.copy(surface.scale);
+      markings.position.set(0, 0.5, center);
+      markings.castShadow = false;
+      return;
+    }
     const grid = unlit(gridColor);
     grid.polygonOffset = true;
     grid.polygonOffsetFactor = -2;
     grid.polygonOffsetUnits = -2;
-    // Batched lines keep the 600-cell Snake grid inexpensive.
     // Brick Breaker's surface and markings are planes, with no side faces/lip.
     const lines = instances(grid, 64, surfaceGeometry); lines.castShadow = false;
     const gridHeight = 0.05;
@@ -356,7 +388,7 @@ export function createArcadePortal(canvas, kind) {
   }
 
   function buildSnake() {
-    floor({ color: 0x03170d, gridColor: 0x14502a, cell: 20 });
+    floor({ color: 0x03170d, gridColor: 0x104423, cell: 20 });
     const segments = instances(paint(0x91df19), 599, beveled(18, 18, 18, 2));
     for (let i = 0; i < 599; i++) segments.setColorAt(i, colorScratch.setHex(i % 3 === 0 ? 0xc1ed8d : i % 3 === 1 ? 0xe2f8ba : 0xffffff));
     const head = new THREE.Group(); scene.add(head);
@@ -404,6 +436,7 @@ export function createArcadePortal(canvas, kind) {
 
   const update = ({ asteroids: buildAsteroids, invaders: buildInvaders, brick: buildBrick, snake: buildSnake })[kind]();
   const hud = document.createElement("div"); hud.className = "arcade-hud";
+  if (kind === "snake") hud.classList.add("snake-hud");
   const score = document.createElement("div"), best = document.createElement("div");
   hud.append(score, best); panel.append(renderer.domElement, hud); canvas.classList.add("arcade-fallback");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -462,6 +495,14 @@ export function createArcadePortal(canvas, kind) {
     camera.position.x += viewpoint.x * distance * 0.16;
     camera.position.z -= viewpoint.y * distance * 0.16;
     camera.lookAt(target);
+    if (kind === "snake") {
+      // Reserve extra corner room only while the pointer tilts the board.
+      const zoom = snakeZoom / (1 + 0.045 * viewpoint.lengthSq());
+      if (camera.zoom !== zoom) {
+        camera.zoom = zoom;
+        camera.updateProjectionMatrix();
+      }
+    }
     if (!paused) sceneTime = reducedMotion.matches ? 0 : options.time || 0;
     if (update(state, Boolean(options.preview), sceneTime,
       paused || reducedMotion.matches ? 0 : elapsed, reducedMotion.matches) === false) {
